@@ -8,7 +8,7 @@
 :root{color-scheme:light dark;--bg:light-dark(#fff,#14202b);--ink:light-dark(#1b2b3a,#eef3f6);--mut:light-dark(#566573,#a9b8c4);--line:light-dark(#dfe5ea,#30414f);--sun:light-dark(#ffd23f,#3b3410);--sunink:light-dark(#1b2b3a,#ffe48a);--blue:light-dark(#1666a8,#7cc0f5);--red:light-dark(#c62f2b,#ff8078);--soft:light-dark(#f4f7f9,#1d2c39);--btn:light-dark(#1b2b3a,#ffd23f);--btnink:light-dark(#fff,#1b2b3a);--good:light-dark(#1d7a4c,#7ed3a5)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
-body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 Assistant,Arial,sans-serif;overflow-x:clip;padding-bottom:110px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 Assistant,Arial,sans-serif;overflow-x:clip;padding-bottom:230px}
 h1,h2,h3{font-family:Rubik,Arial,sans-serif;line-height:1.15;margin:0}h1{font-size:clamp(32px,5vw,46px)}h2{font-size:24px}h3{font-size:18px}p{margin:0}
 .w{max-width:1120px;margin:auto;padding-inline:16px}
 header{background:var(--sun);color:var(--sunink);padding-block:22px 26px}
@@ -36,6 +36,7 @@ ul{list-style:none;margin:0;padding:0}
 .bar{height:12px;background:var(--soft);border-radius:6px;overflow:hidden;margin:4px 0}.bar i{display:block;height:100%;background:var(--blue)}
 .say{margin-bottom:16px}summary{cursor:pointer;font-weight:600;min-height:44px;padding-block:10px}details.say{margin:0;border-bottom:1px solid var(--line)}
 #player{position:fixed;inset-inline:0;bottom:0;background:var(--bg);border-top:1.5px solid var(--line);padding:8px 0 max(10px,env(safe-area-inset-bottom))}
+#cap{max-width:1120px;margin:auto;padding:2px 16px 8px;max-height:132px;overflow:auto}#capn{color:var(--mut);font-size:15px}#capt{font-size:20px;font-weight:600;line-height:1.4}#capt .now{background:var(--sun);color:var(--sunink);border-radius:4px}#capt .next{color:var(--mut)}#read[aria-pressed=true]{background:var(--blue);color:var(--bg)}
 #player .w{display:flex;gap:12px;align-items:center;direction:ltr}#seek{flex:1;padding:0;border:0;accent-color:var(--blue)}#clock{font-variant-numeric:tabular-nums;font-size:15px;white-space:nowrap}
 #play{width:52px;height:52px;border-radius:50%;padding:0;flex:none}#play svg{display:block;margin:auto}
 dialog{border:0;border-radius:16px;background:var(--bg);color:var(--ink);width:min(560px,calc(100vw - 24px));padding:22px}dialog::backdrop{background:#000a}dialog label{display:block;font-weight:600;margin-top:14px}dialog input:not([type=range]),dialog select{width:100%;margin-top:4px}
@@ -64,7 +65,7 @@ footer{background:var(--soft);padding-block:26px;margin-top:30px}footer p{max-wi
 <p>בישראל, הקלטה של שיחה בלי הסכמה של אף אחד מהמשתתפים בה עלולה להיות האזנת סתר, שהיא עבירה פלילית. כדאי להתייעץ עם עורך דין לפני שמקליטים בגן.</p>
 <p>חשש לפגיעה בילד: משטרה 100, מוקד משרד הרווחה 118.</p>
 <p>ההקלטות נשמרות רק בדפדפן הזה. לצורך התמלול הקול נשלח ל-Gemini של Google עם המפתח שלכם.</p></div></footer>
-<div id="player"><div class="w"><button id="play" class="pri" aria-label="ניגון"></button><input id="seek" type="range" min="0" max="1" step="0.1" value="0" aria-label="מיקום בהקלטה"><span id="clock"></span><button id="rate" class="sm" aria-label="מהירות ניגון">1x</button></div></div>
+<div id="player"><div id="cap" dir="rtl" hidden><b id="capn"></b><p id="capt"></p></div><div class="w"><button id="play" class="pri" aria-label="ניגון"></button><input id="seek" type="range" min="0" max="1" step="0.1" value="0" aria-label="מיקום בהקלטה"><span id="clock"></span><button id="rate" class="sm" aria-label="מהירות ניגון">1x</button><button id="read" class="sm" aria-pressed="false">הקראה</button></div></div>
 <audio id="au" preload="metadata"></audio>
 <dialog id="dlg"><h2>הגדרות</h2>
 <label for="key">מפתח Gemini API</label><input id="key" type="password" autocomplete="off" dir="ltr" placeholder="המפתח מ-Google AI Studio">
@@ -219,9 +220,25 @@ function draw(){const r=cur,v=$('tl'),W=v.clientWidth,H=v.clientHeight,l=r?.lv;i
   v.innerHTML=`<g direction="ltr"><path d="${a}" stroke="var(--blue)" stroke-width="2.6" opacity=".7"/><path d="${b}" stroke="var(--red)" stroke-width="3"/>${ts.join('')}<line id="ph" y1="4" y2="${H-24}" stroke="var(--ink)" stroke-width="2"/></g>`;tick()}
 const au=$('au'),IC={p:'<svg width="22" height="22" viewBox="0 0 22 22" fill="currentColor"><path d="M5 2l15 9-15 9z"/></svg>',s:'<svg width="22" height="22" viewBox="0 0 22 22" fill="currentColor"><path d="M4 3h5v16H4zM13 3h5v16h-5z"/></svg>'};
 function tick(){const r=cur;if(!r)return;const t=au.currentTime||0;$('seek').value=t;$('clock').textContent=fmt(t)+' / '+fmt(r.dur);const p=$('ph');if(p){const x=$('tl').clientWidth*t/(r.dur||1);p.setAttribute('x1',x);p.setAttribute('x2',x)}
-  const i=au.paused&&!t?-1:r.segs.findIndex(g=>t>=g.s&&t<g.e);if(i!==lastOn){lastOn=i;for(const e of document.querySelectorAll('.li.on'))e.classList.remove('on');if(i>=0)for(const e of document.querySelectorAll(`[data-i="${i}"]`))e.classList.add('on')}}
-const jump=(t,go)=>{au.currentTime=Math.max(0,Math.min(t,cur.dur));if(go)au.play().catch(()=>say('הדפדפן לא מצליח לנגן את סוג הקובץ הזה.'));tick()};
-function show(r){cur=r;who='';$('q').value='';$('ask').hidden=true;if(url)URL.revokeObjectURL(url);url=r.blob?URL.createObjectURL(r.blob):'';au.src=url;au.playbackRate=+$('rate').textContent.slice(0,-1);render()}
+  if(rd>=0)return;const i=au.paused&&!t?-1:r.segs.findIndex(g=>t>=g.s&&t<g.e);mark(i);
+  if(i>=0){const g=r.segs[i];words(g,(t-g.s)/Math.max(.5,g.e-g.s))}
+  else if(!au.paused){const end=r.segs.at(-1)?.e||0;$('cap').hidden=false;$('capn').textContent='';$('capt').textContent=t>=end&&!r.full?(busy===r?'הקטע הזה עוד מתומלל, הטקסט יופיע כאן בהמשך.':'הקטע הזה עוד לא תומלל.'):'…'}
+  else if(!t)$('cap').hidden=true}
+let rd=-1,rdn=0,touched=0;
+function mark(i){if(i===lastOn)return;lastOn=i;for(const e of document.querySelectorAll('.li.on'))e.classList.remove('on');if(i<0)return;
+  for(const e of document.querySelectorAll(`[data-i="${i}"]`))e.classList.add('on');
+  if(tab==='tr'&&(rd>=0||!au.paused)&&Date.now()-touched>5000&&!$('edit')){const e=$('list').querySelector(`[data-i="${i}"]`);if(e){const b=e.getBoundingClientRect();if(b.top<60||b.bottom>innerHeight-240)scrollTo({top:scrollY+b.top-innerHeight*.25,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'})}}}
+// the word is estimated from how far into the line the sound is, by length of the words
+function words(g,f,at){const w=g.text.split(/\s+/),n=g.text.length+1;let c=0,k=w.length-1;for(let i=0;i<w.length;i++){c+=w[i].length+1;if(at!=null?at<c:f*n<c){k=i;break}}
+  $('cap').hidden=false;$('capn').textContent=fmt(g.s)+' '+nm(cur,g.sp)+', '+TONE[g.tone];$('capt').innerHTML=w.map((x,i)=>`<span class="${i===k?'now':i>k?'next':''}">${esc(x)}</span>`).join(' ');
+  const e=$('capt').querySelector('.now'),b=$('cap');if(e&&b.scrollHeight>b.clientHeight)b.scrollTop=e.offsetTop-b.offsetTop-40}
+function hush(){if(rd<0)return;rd=-1;rdn++;speechSynthesis.cancel();$('read').setAttribute('aria-pressed','false');$('read').textContent='הקראה'}
+function readFrom(i){const r=cur,my=++rdn,g=r.segs[i];if(!g||(who&&!r.segs.slice(i).some(okw))){rd=0;hush();return}if(!okw(g)){readFrom(i+1);return}rd=i;mark(i);words(g,0);au.currentTime=g.s;
+  const u=new SpeechSynthesisUtterance(g.text);u.lang='he-IL';const v=speechSynthesis.getVoices().find(v=>/^(he|iw)/i.test(v.lang));if(v)u.voice=v;u.rate=Math.min(2,au.playbackRate);
+  u.onboundary=e=>{if(my===rdn&&e.name!=='sentence')words(g,0,e.charIndex)};u.onend=()=>{if(my===rdn)readFrom(i+1)};u.onerror=e=>{if(my!==rdn)return;hush();say('ההקראה לא זמינה במכשיר הזה. ייתכן שחסר קול בעברית בהגדרות הטלפון.')};speechSynthesis.speak(u)}
+const okw=g=>!who||(who==='*'?staff(cur,g.sp):g.sp===who);
+const jump=(t,go)=>{hush();au.currentTime=Math.max(0,Math.min(t,cur.dur));if(go)au.play().catch(()=>say('הדפדפן לא מצליח לנגן את סוג הקובץ הזה.'));tick()};
+function show(r){hush();$('cap').hidden=true;cur=r;who='';$('q').value='';$('ask').hidden=true;if(url)URL.revokeObjectURL(url);url=r.blob?URL.createObjectURL(r.blob):'';au.src=url;au.playbackRate=+$('rate').textContent.slice(0,-1);render()}
 function say(t){$('note').hidden=false;$('notet').textContent=t;$('notet').className='err'}
 function add(blob,name){const r={id:'r'+Date.now(),name,date:Date.now(),dur:0,blob,lv:null,lvDone:false,done:[],sp:[],segs:[],names:{},full:false};recs.unshift(r);tab='an';show(r);run(r)}
 
@@ -244,7 +261,10 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
   else if(d.nm){const t=document.createElement('input');t.id='rename';t.value=nm(r,d.nm);t.setAttribute('aria-label','שם הדובר');b.previousElementSibling.replaceWith(t);b.hidden=true;t.select();t.onkeydown=e=>e.key==='Enter'&&t.blur();t.onblur=()=>{if(t.value.trim())r.names[d.nm]=t.value.trim();save(r);render()}}});
 $('q').oninput=()=>trans(cur);
 $('tl').onclick=e=>{const b=$('tl').getBoundingClientRect();jump((e.clientX-b.left)/b.width*cur.dur)};
-$('play').onclick=()=>au.paused?jump(au.currentTime,1):au.pause();$('seek').oninput=e=>jump(+e.target.value);
+$('play').onclick=()=>au.paused?jump(au.currentTime,1):au.pause();
+if(!window.speechSynthesis)$('read').hidden=true;
+$('read').onclick=()=>{if(rd>=0){hush();return}const r=cur,t=au.currentTime;if(!r.segs.length){say('אפשר להקריא אחרי שיש תמלול.');return}au.pause();$('read').setAttribute('aria-pressed','true');$('read').textContent='עצירה';const i=r.segs.findIndex(g=>g.e>t+.2);readFrom(i<0?0:i)};
+for(const x of['wheel','touchmove'])addEventListener(x,()=>touched=Date.now(),{passive:true});addEventListener('pagehide',hush);$('seek').oninput=e=>jump(+e.target.value);
 $('rate').onclick=()=>{const o=[1,1.5,2,.75],n=o[(o.indexOf(au.playbackRate)+1)%4];au.playbackRate=au.defaultPlaybackRate=n;$('rate').textContent=n+'x'};
 au.ontimeupdate=tick;au.onplay=au.onpause=()=>{$('play').innerHTML=au.paused?IC.p:IC.s;$('play').setAttribute('aria-label',au.paused?'ניגון':'השהיה');tick()};$('play').innerHTML=IC.p;
 const report=r=>[r.name,'אורך '+fmt(r.dur),'תמלול וסימון אוטומטיים. יש להאזין להקלטה לפני שמסתמכים עליהם.','',...(r.sum?['סיכום: '+r.sum.summary,'']:[]),...r.segs.map(g=>`[${fmt(g.s)}] ${nm(r,g.sp)}: ${g.text}${g.orig?' (במקור: '+g.orig+')':''} | ${TONE[g.tone]}${heard(r,g)?', קול חזק':''}${g.flag?', '+FLAG[g.flag]:''}${g.bm?', סימנייה':''}`)].join('\n');
