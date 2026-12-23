@@ -2,7 +2,7 @@
 <html lang="he" dir="rtl"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>קשוב לגן</title>
-<meta name="build" content="2026-12-23.7">
+<meta name="build" content="2026-12-23.8">
 <meta name="claude:search" content="Hebrew tool for parents that transcribes and analyses recordings. A person uploads or records audio, sees a loudness timeline with loud moments marked in red, reads a transcript by speaker, bookmarks lines and exports a report. Yellow and white right-to-left layout with a sticky audio player. Also known as: voice recording analyser, shout detector, transcription app.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700&family=Rubik:wght@600;700&display=swap">
 <style>
@@ -214,8 +214,8 @@ async function api(path,body,key=ls.get('key')){for(let n=0,cut=0;;){const c=new
   catch{clearTimeout(tm);if(blocked||cut++>=4)throw Error(blocked?'התצוגה הזו חוסמת חיבור ל-Google, ולכן התמלול יעבוד רק כשהאתר יעלה לכתובת משלו.':'החיבור ל-Google נקטע כמה פעמים. בדקו את האינטרנט, השאירו את הדף פתוח ונסו שוב.');await seen();note('החיבור נקטע, שולח שוב.');await wait(2000);continue}
   clearTimeout(tm);if(r.ok){hint='';return j}
   const m=j.error?.message||'',day=/PerDay/i.test(JSON.stringify(j.error?.details||''));
-  if([429,500,503].includes(r.status)&&!day&&n<5){if(r.status===429)slow=true;const d=/retry in ([\d.]+)s/i.exec(m),s=Math.ceil(Math.min(65,d?+d[1]+1:5*2**n));n++;note((r.status===429?'הגענו למגבלת הקצב של Google':'השירות של Google עמוס')+', מנסה שוב בעוד '+s+' שניות.');await wait(s*1000);note('');continue}
-  const e=Error(r.status===429?(day?DAYMSG:'Google מגבילה כרגע את המפתח הזה. מה שתומלל נשמר. נסו שוב בעוד כמה דקות.'):/API key|permission/i.test(m)||r.status===401||r.status===403?'מפתח Gemini לא תקין או חסר הרשאה. בדקו אותו בהגדרות.':r.status>=500?'השירות של Google עמוס כרגע. מה שתומלל נשמר. נסו שוב בעוד כמה דקות.':'שירות התמלול החזיר שגיאה '+r.status+': '+m.slice(0,160));e.status=r.status;e.day=r.status===429&&day;throw e}}
+  if([429,500,503].includes(r.status)&&!day&&n<(r.status>=500&&/:generate/.test(path)?1:5)){if(r.status===429)slow=true;const d=/retry in ([\d.]+)s/i.exec(m),s=Math.ceil(Math.min(65,d?+d[1]+1:(r.status>=500?3:5)*2**n));n++;note((r.status===429?'הגענו למגבלת הקצב של Google':'השירות של Google עמוס')+', מנסה שוב בעוד '+s+' שניות.');await wait(s*1000);note('');continue}
+  const e=Error(r.status===429?(day?DAYMSG:'Google מגבילה כרגע את המפתח הזה. מה שתומלל נשמר. נסו שוב בעוד כמה דקות.'):/API key|permission/i.test(m)||r.status===401||r.status===403?'מפתח Gemini לא תקין או חסר הרשאה. בדקו אותו בהגדרות.':r.status>=500?'השירות של Google עמוס כרגע. מה שתומלל נשמר. נסו שוב בעוד כמה דקות.':'שירות התמלול החזיר שגיאה '+r.status+': '+m.slice(0,160));e.status=r.status;e.day=r.status===429&&day;e.busy=r.status===500||r.status===503;throw e}}
 async function models(key){const o=[];let t='';do{const j=await api('models?pageSize=1000'+(t?'&pageToken='+encodeURIComponent(t):''),null,key);o.push(...j.models||[]);t=j.nextPageToken}while(t);return o.filter(m=>m.supportedGenerationMethods?.includes('generateContent')).map(m=>m.name.slice(7)).filter(n=>/^gemini-([\d.]+-)?(flash|flash-lite|pro)(-latest)?$/.test(n))}
 const best=l=>l.includes('gemini-flash-latest')?'gemini-flash-latest':l.filter(n=>/^gemini-[\d.]+-flash$/.test(n)).sort((a,b)=>parseFloat(b.slice(7))-parseFloat(a.slice(7)))[0]||l[0];
 let auto='',noThink=false,all0=null;
@@ -223,11 +223,16 @@ let auto='',noThink=false,all0=null;
 const today=()=>new Date().toLocaleDateString('en-CA',{timeZone:'America/Los_Angeles'});
 const used=()=>{try{const u=JSON.parse(ls.get('used')||'{}');return u.d===today()&&u.k===ls.get('key').slice(-6)?u.m:[]}catch{return[]}};
 const rank=l=>{const v=n=>parseFloat(n.slice(7))||99,x=n=>/lite/.test(n)?1:0;return l.filter(n=>/flash/.test(n)).sort((a,b)=>x(a)-x(b)||v(b)-v(a))};
+// an overloaded model is left alone for two minutes while the others do the work
+const hot={};
 async function gen(parts,schema){const first=model||(auto||=best(await models(ls.get('key'))));let err;
-  for(let i=0,l=[first];i<l.length;i++){const m=l[i];if(!used().includes(m))try{return await gen1(m,parts,schema)}catch(x){if(!x.day&&!(i&&(x.status===404||x.status===400)))throw x;
-      if(x.day){err=x;ls.set('used',JSON.stringify({d:today(),k:ls.get('key').slice(-6),m:[...new Set([...used(),m])]}))}}
-    if(!i)l.push(...rank(all0||=await models(ls.get('key'))).filter(n=>n!==first))}
-  if(err)throw err;const e=Error(DAYMSG);e.status=429;e.day=true;throw e}
+  for(let round=0;;round++){let full=null;
+    for(let i=0,l=[first];i<l.length;i++){const m=l[i];if(used().includes(m)){}else if(hot[m]>Date.now()&&!round)full??=hot[m+'!'];else try{const j=await gen1(m,parts,schema);delete hot[m];return j}catch(x){if(!x.day&&!x.busy&&!(i&&(x.status===404||x.status===400)))throw x;
+        if(x.busy){full=x;hot[m]=Date.now()+12e4;hot[m+'!']=x;note('דגם אחד של Google עמוס, עובר לדגם אחר.')}
+        if(x.day){err=x;ls.set('used',JSON.stringify({d:today(),k:ls.get('key').slice(-6),m:[...new Set([...used(),m])]}))}}
+      if(!i)l.push(...rank(all0||=await models(ls.get('key'))).filter(n=>n!==first))}
+    if(!full){if(err)throw err;const e=Error(DAYMSG);e.status=429;e.day=true;throw e}
+    if(round>=6)throw full;const s=[10,20,30,45,60,60][round];note(`כל הדגמים של Google עמוסים כרגע, מנסה שוב בעוד ${s} שניות.`);await wait(s*1000);note('')}}
 async function gen1(m,parts,schema){if(!m)throw Error('לא נמצא מודל מתאים למפתח הזה.');
   const ask=th=>api('models/'+m+':generateContent',{contents:[{role:'user',parts}],generationConfig:{temperature:0,maxOutputTokens:32768,responseMimeType:'application/json',responseSchema:schema,...(th&&{thinkingConfig:{thinkingLevel:'LOW'}})}});
   let j;try{j=await ask(!noThink)}catch(x){if(x.status!==400||noThink||!/think/i.test(x.message))throw x;noThink=true;j=await ask(false)}
