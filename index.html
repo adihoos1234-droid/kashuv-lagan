@@ -2,7 +2,7 @@
 <html lang="he" dir="rtl"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>קשוב לגן</title>
-<meta name="build" content="2026-12-23.8">
+<meta name="build" content="2026-12-23.10">
 <meta name="claude:search" content="Hebrew tool for parents that transcribes and analyses recordings. A person uploads or records audio, sees a loudness timeline with loud moments marked in red, reads a transcript by speaker, bookmarks lines and exports a report. Yellow and white right-to-left layout with a sticky audio player. Also known as: voice recording analyser, shout detector, transcription app.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700&family=Rubik:wght@600;700&display=swap">
 <style>
@@ -60,6 +60,7 @@ footer{background:var(--soft);padding-block:26px;margin-top:30px}footer p{max-wi
 <section id="top"><div class="row sp"><div><h2 id="name"></h2><p class="mut" id="sub"></p></div><div class="row"><select id="pick" aria-label="בחירת הקלטה"></select><button id="redo">תמלול מחדש</button><button id="del">מחיקה</button></div></div>
 <div id="ask" class="msg" hidden><p id="askt"></p><div class="row" style="margin-top:10px"><button class="rec" id="yes">מחיקה לצמיתות</button><button id="no">ביטול</button></div></div>
 <div id="work" class="msg" hidden role="status"><p id="workt"></p><progress id="prog" max="1" value="0"></progress></div>
+<p id="logs" class="mut" dir="ltr" style="font-size:13px;margin-top:8px;white-space:pre-line;overflow-wrap:anywhere" hidden></p>
 <div id="note" class="msg" hidden><p id="notet"></p><div class="row" style="margin-top:10px"><button class="pri" id="go">תמלול וניתוח</button></div></div>
 <svg id="tl" role="img" aria-label="עוצמת הקול לאורך ההקלטה, רגעים חזקים באדום"></svg>
 <p class="mut" style="margin-top:6px">גובה העמודה הוא עוצמת הקול. אדום: חזק בהרבה מהדיבור הרגיל בהקלטה. לחיצה קופצת לרגע.</p></section>
@@ -209,10 +210,14 @@ const lock=async()=>{try{lk=await navigator.wakeLock.request('screen')}catch{}};
 const seen=()=>document.hidden?new Promise(r=>document.addEventListener('visibilitychange',function f(){if(!document.hidden){document.removeEventListener('visibilitychange',f);r()}})):Promise.resolve();
 // a phone cuts the connection when the page goes to the background, so wait for the page and send again
 const DAYMSG='נגמרה המכסה היומית החינמית של Google בכל הדגמים. מה שתומלל נשמר. המכסה מתחדשת בסביבות 10:00 בבוקר, ואז לחצו על ניסיון נוסף.';
-async function api(path,body,key=ls.get('key')){for(let n=0,cut=0;;){const c=new AbortController,tm=setTimeout(()=>c.abort(),body&&JSON.stringify(body).length>8e6?480000:240000);let r,j;
-  try{r=await fetch(API+path,{method:body?'POST':'GET',signal:c.signal,headers:{'x-goog-api-key':key,...(body&&{'content-type':'application/json'})},body:body&&JSON.stringify(body)});j=await r.json().catch(e=>{if(r.ok)throw e;return{}})}
-  catch{clearTimeout(tm);if(blocked||cut++>=4)throw Error(blocked?'התצוגה הזו חוסמת חיבור ל-Google, ולכן התמלול יעבוד רק כשהאתר יעלה לכתובת משלו.':'החיבור ל-Google נקטע כמה פעמים. בדקו את האינטרנט, השאירו את הדף פתוח ונסו שוב.');await seen();note('החיבור נקטע, שולח שוב.');await wait(2000);continue}
-  clearTimeout(tm);if(r.ok){hint='';return j}
+let LATE=75000;const logs=[];
+const logit=(path,t0,size,what)=>{const m=/models\/([^:]+):/.exec(path);logs.push(`${new Date().toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'})} ${m?m[1]:'models'} ${size?(size/1e6).toFixed(1)+'MB ':''}${((Date.now()-t0)/1000).toFixed(0)}s ${what}`);if(what!=='ok')logs.bad=true;while(logs.length>4)logs.shift();work()};
+async function api(path,body,key=ls.get('key')){for(let n=0,cut=0;;){const gen=/:generate/.test(path),raw=body&&JSON.stringify(body),c=new AbortController,t0=Date.now();let late=false,back,gone=0,r,j;
+  // no answer in time: gen() goes on with another model. Back from another app: the phone may have dropped the connection silently, so send again
+  const tm=setTimeout(()=>{late=true;c.abort()},gen?LATE+raw.length/50:60000),vis=()=>{clearTimeout(back);if(document.hidden)gone=Date.now();else if(Date.now()-gone>5000)back=setTimeout(()=>c.abort(),LATE/6)};document.addEventListener('visibilitychange',vis);const off=()=>{clearTimeout(tm);clearTimeout(back);document.removeEventListener('visibilitychange',vis)};
+  try{r=await fetch(API+path,{method:body?'POST':'GET',signal:c.signal,headers:{'x-goog-api-key':key,...(body&&{'content-type':'application/json'})},body:raw||undefined});j=await r.json().catch(e=>{if(r.ok)throw e;return{}})}
+  catch(x){off();logit(path,t0,raw?.length,late?'no answer':x.name+' '+String(x.message).slice(0,40));if(late&&gen&&!document.hidden){const e=Error('Google לא ענתה בזמן. מה שתומלל נשמר. נסו שוב בעוד כמה דקות.');e.busy=true;throw e}if(blocked||cut++>=4)throw Error(blocked?'התצוגה הזו חוסמת חיבור ל-Google, ולכן התמלול יעבוד רק כשהאתר יעלה לכתובת משלו.':'החיבור ל-Google נקטע כמה פעמים. בדקו את האינטרנט, השאירו את הדף פתוח ונסו שוב.');await seen();note('החיבור נקטע, שולח שוב.');await wait(2000);continue}
+  off();logit(path,t0,raw?.length,r.ok?'ok':r.status+' '+String(j.error?.message||'').slice(0,70));if(r.ok){hint='';return j}
   const m=j.error?.message||'',day=/PerDay/i.test(JSON.stringify(j.error?.details||''));
   if([429,500,503].includes(r.status)&&!day&&n<(r.status>=500&&/:generate/.test(path)?1:5)){if(r.status===429)slow=true;const d=/retry in ([\d.]+)s/i.exec(m),s=Math.ceil(Math.min(65,d?+d[1]+1:(r.status>=500?3:5)*2**n));n++;note((r.status===429?'הגענו למגבלת הקצב של Google':'השירות של Google עמוס')+', מנסה שוב בעוד '+s+' שניות.');await wait(s*1000);note('');continue}
   const e=Error(r.status===429?(day?DAYMSG:'Google מגבילה כרגע את המפתח הזה. מה שתומלל נשמר. נסו שוב בעוד כמה דקות.'):/API key|permission/i.test(m)||r.status===401||r.status===403?'מפתח Gemini לא תקין או חסר הרשאה. בדקו אותו בהגדרות.':r.status>=500?'השירות של Google עמוס כרגע. מה שתומלל נשמר. נסו שוב בעוד כמה דקות.':'שירות התמלול החזיר שגיאה '+r.status+': '+m.slice(0,160));e.status=r.status;e.day=r.status===429&&day;e.busy=r.status===500||r.status===503;throw e}}
@@ -225,10 +230,10 @@ const used=()=>{try{const u=JSON.parse(ls.get('used')||'{}');return u.d===today(
 const rank=l=>{const v=n=>parseFloat(n.slice(7))||99,x=n=>/lite/.test(n)?1:0;return l.filter(n=>/flash/.test(n)).sort((a,b)=>x(a)-x(b)||v(b)-v(a))};
 // an overloaded model is left alone for two minutes while the others do the work
 const hot={};
-async function gen(parts,schema){const first=model||(auto||=best(await models(ls.get('key'))));let err;
+async function gen(parts,schema,alt){let tried=0;const first=model||(auto||=best(await models(ls.get('key'))));let err;
   for(let round=0;;round++){let full=null;
-    for(let i=0,l=[first];i<l.length;i++){const m=l[i];if(used().includes(m)){}else if(hot[m]>Date.now()&&!round)full??=hot[m+'!'];else try{const j=await gen1(m,parts,schema);delete hot[m];return j}catch(x){if(!x.day&&!x.busy&&!(i&&(x.status===404||x.status===400)))throw x;
-        if(x.busy){full=x;hot[m]=Date.now()+12e4;hot[m+'!']=x;note('דגם אחד של Google עמוס, עובר לדגם אחר.')}
+    for(let i=0,l=[first];i<l.length;i++){const m=l[i];if(used().includes(m)){}else if(hot[m]>Date.now()&&!round)full??=hot[m+'!'];else try{if(tried++===1&&alt)parts=alt();const j=await gen1(m,parts,schema);delete hot[m];return j}catch(x){if(!x.day&&!x.busy&&!(i&&(x.status===404||x.status===400)))throw x;
+        if(x.busy){full=x;hot[m]=Date.now()+12e4;hot[m+'!']=x;note('דגם אחד של Google עמוס או לא עונה, עובר לדגם אחר.')}
         if(x.day){err=x;ls.set('used',JSON.stringify({d:today(),k:ls.get('key').slice(-6),m:[...new Set([...used(),m])]}))}}
       if(!i)l.push(...rank(all0||=await models(ls.get('key'))).filter(n=>n!==first))}
     if(!full){if(err)throw err;const e=Error(DAYMSG);e.status=429;e.day=true;throw e}
@@ -245,13 +250,13 @@ function addSegs(r,j,off,len){for(const s of j.speakers||[])if(!r.sp.some(x=>x.i
 // stretches of 20s or more, as loud as the rest of the part, that no line of the transcript covers
 function holes(r,l,a,e,off){const med=(x,y)=>{const q=Float32Array.from(l.subarray(x,y)).sort();return q[q.length>>1]},m=med(a,e),o=[];let c=a;
   for(const g of[...r.segs.filter(g=>g.e*10>off+a&&g.s*10<off+e),{s:(off+e)/10,e:0}]){const s=Math.round(g.s*10)-off;if(s-c>=200&&med(c,s)>=m-8)o.push([c,s]);c=Math.max(c,Math.round(g.e*10)-off)}return o}
-const ask=(r,p,raw)=>gen([{inlineData:raw?{mimeType:raw.mime,data:tob64(raw.b)}:{mimeType:'audio/wav',data:b64wav(p)}},{text:prompt(r.sp,p.length/SR)}],SCH);
+const ask=(r,p,raw)=>{const text={text:prompt(r.sp,p.length/SR)},wav=()=>[{inlineData:{mimeType:'audio/wav',data:b64wav(p)}},text];if(!raw||p.length<=130*SR)return gen(wav(),SCH);return gen([{inlineData:{mimeType:raw.mime,data:tob64(raw.b)}},text],SCH,p.length<=370*SR?wav:null)};
 // when an answer comes back cut, the part is sent again as two halves
 async function ask2(r,p,l,raw){try{return[[await ask(r,p,raw),0,p.length/SR]]}catch(x){if(/מפתח/.test(x.message))throw x;if(raw&&(x.status===400||x.status===413)&&l.length<3700)return ask2(r,p,l);if(!(/לא שלמה/.test(x.message)||raw&&(x.status===400||x.status===413))||l.length<600)throw x;note('הקטע ארוך מדי, מחלק אותו לשניים.');let m=l.length>>1;for(let i=m-50;i<m+50;i++)if(l[i]<l[m])m=i;const a=await ask2(r,p.subarray(0,m*FR),l.subarray(0,m)),b=await ask2(r,p.subarray(m*FR),l.subarray(m));return[...a,...b.map(([j,o,n])=>[j,o+m/10,n])]}}
 let slow=false;
 async function run(r){if(busy||live)return;const ai=!!ls.get('key')&&!blocked,first=!r.lvDone;if(!first&&!ai){openCfg();return}
   busy=r;r.err='';lock();const lv=[],pool=new Set;let bad=0;const step=(t,p)=>{r.step=t;r.prog=p;r.t0=Date.now();hint='';work()};
-  try{step('קורא את ההקלטה…',0);let off=0,done=0,ok=0,fatal=null;slow=false;const est=first?await guess(r.blob).catch(()=>0):r.dur;if(!r.done.length){r.ch=est>2400?LONG:CH;r.pz=est>2400?LONG*2:600;r.head=true;r.exact=true;r.big=est>7200;r.trim=est>1200&&!ls.get('notrim');r.keep=null;if(r.trim){r.keep={};r.goal=est>7200?720:r.ch;r.segs=[];r.gaps=[]}}else r.ch||=300;
+  try{step('קורא את ההקלטה…',0);let off=0,done=0,ok=0,fatal=null;slow=false;const est=first?await guess(r.blob).catch(()=>0):r.dur;if(!r.done.length){r.ch=est>2400?LONG:CH;r.pz=est>2400?LONG*2:600;r.head=true;r.exact=true;r.big=est>7200;r.trim=est>1200&&!ls.get('notrim');r.keep=null;if(r.trim){r.keep={};r.goal=est>7200?720:LONG;r.segs=[];r.gaps=[]}}else r.ch||=300;
     const tell=()=>{const T=Math.max(r.dur,est);if(pool.size)step(`${pool.size>1?`מתמלל ${pool.size} קטעים במקביל`:'מתמלל'}. מוכנות ${fmt(ok)} מתוך ${fmt(T)}. אפשר כבר להאזין ולקרוא.`,Math.min(1,ok/(T||1)))};
     // only the parts with speech, joined with a short silence; every line gets its real time back
     let pk=[],pn=0,from=0;const flush=async to=>{const S=pk,cover=(to-from)/10;pk=[];pn=0;from=to;if(!S.length){ok+=cover;return}const k='p'+S[0].o;if(r.done.includes(k)){ok+=cover;return}
@@ -270,7 +275,7 @@ async function run(r){if(busy||live)return;const ai=!!ls.get('key')&&!blocked,fi
           // the first part goes alone, so the next ones already know the voices
           while(pool.size>=(slow||!r.done.length?1:3))await Promise.race(pool);if(fatal)throw fatal;
           const job=(async()=>{let mx=-90;for(let i=a;i<e;i++)mx=Math.max(mx,l[i]);
-          if(mx>-60&&e-a>5)try{const j=await ask2(r,p,l.subarray(a,e),whole&&raw);r.segs=r.segs.filter(g=>g.s<s/10||g.s>=(s+e-a)/10);for(const[q,o,n]of j)addSegs(r,q,s/10+o,n);r.gaps??=[];
+          if(mx>-60&&e-a>5)try{const j=await ask2(r,p,l.subarray(a,e),whole?raw:{mime:'audio/flac',b:flac(p)});r.segs=r.segs.filter(g=>g.s<s/10||g.s>=(s+e-a)/10);for(const[q,o,n]of j)addSegs(r,q,s/10+o,n);r.gaps??=[];
             for(const[x,y]of holes(r,l,a,e,at)){note('משלים קטע שדולג.');addSegs(r,await ask(r,pcm.subarray(x*FR,y*FR)),(at+x)/10,(y-x)/10)}
             for(const[x,y]of holes(r,l,a,e,at))r.gaps.push([(at+x)/10,(at+y)/10]);r.gaps.sort((x,y)=>x[0]-y[0]);r.done.push(k)}catch(x){if(!/קטע מההקלטה/.test(x.message))throw x;bad++;r.err=x.message}else r.done.push(k);
           ok+=(e-a)/10;await save(r)})().catch(x=>{fatal??=x}).finally(()=>{pool.delete(job);tell();if(cur===r)render()});pool.add(job);tell()}
@@ -311,7 +316,7 @@ function tags(r,g){const h=heard(r,g);let o='';o+=hears(g);if(h)o+='<span class=
 const star=(g,i)=>`<button class="star" data-bm="${i}" aria-pressed="${!!g.bm}" aria-label="סימון בכוכב"><svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l2.8 5.9 6.4.8-4.7 4.5 1.2 6.4-5.7-3.1-5.7 3.1 1.2-6.4L2.8 9.5l6.4-.8z"/></svg></button>`;
 const tb=s=>`<button class="t" data-at="${s}" aria-label="ניגון מ-${fmt(s)}">${fmt(s)}</button>`;
 const item=(r,g)=>{const i=r.segs.indexOf(g);return`<li class="li" data-i="${i}"><div class="meta">${tb(g.s)}<b>${esc(nm(r,g.sp))}</b>${tags(r,g)}${star(g,i)}</div><p class="txt">${esc(g.text)}</p>${g.orig?`<p class="orig" dir="auto">${esc(g.orig)}</p>`:''}${g.why?`<p class="mut">${esc(g.why)}</p>`:''}</li>`};
-function work(){const b=busy;$('work').hidden=!b&&!live;$('prog').hidden=!b;
+function work(){const b=busy;$('logs').hidden=!logs.bad||!b&&!cur?.err;$('logs').textContent=logs.join('\n');$('work').hidden=!b&&!live;$('prog').hidden=!b;
   if(!b&&live)$('workt').textContent=live.liveErr?'ההקלטה ממשיכה, אבל הטקסט החי נעצר: '+live.liveErr:blocked||!ls.get('key')?'מקליט. לטקסט חי צריך מפתח Gemini בהגדרות.':'מקליט. הטקסט מופיע באיחור של כ-20 שניות. השאירו את הדף פתוח ואת המסך דולק.'+(hint?' '+hint:'');
   if(b){const s=Math.round((Date.now()-(b.t0||Date.now()))/1000);$('workt').textContent=(cur!==b?b.name+': ':'')+(b.step||'')+(hint?' '+hint:s>2?` עברו ${s} שניות. כל קטע יכול לקחת דקה או יותר, השאירו את הדף פתוח.`:'');$('prog').value=b.prog||0}
   const r=cur,n=$('note');n.hidden=!r||r.demo||!!b||live===r||(r.full&&!r.err);if(!n.hidden){$('notet').textContent=r.err||(!r.lvDone?'ההקלטה עוד לא נותחה.':blocked?'עוצמת הקול נותחה במכשיר שלכם. התצוגה הזו חוסמת חיבור ל-Google, ולכן התמלול יעבוד רק כשהאתר יעלה לכתובת משלו.':ls.get('key')?'עוצמת הקול נותחה. עכשיו אפשר לתמלל.':'עוצמת הקול נותחה במכשיר שלכם. לתמלול צריך מפתח Gemini בהגדרות.');$('notet').className=r.err?'err':'';$('go').hidden=blocked&&r.lvDone;$('go').textContent=r.err?'ניסיון נוסף':'תמלול וניתוח'}
