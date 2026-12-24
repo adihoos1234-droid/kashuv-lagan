@@ -2,7 +2,7 @@
 <html lang="he" dir="rtl"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>קשוב לגן</title>
-<meta name="build" content="2026-12-23.12">
+<meta name="build" content="2026-12-23.13">
 <meta name="claude:search" content="Hebrew tool for parents that transcribes and analyses recordings. A person uploads or records audio, sees a loudness timeline with loud moments marked in red, reads a transcript by speaker, bookmarks lines and exports a report. Yellow and white right-to-left layout with a sticky audio player. Also known as: voice recording analyser, shout detector, transcription app.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700&family=Rubik:wght@600;700&display=swap">
 <style>
@@ -232,12 +232,14 @@ const used=()=>{try{const u=JSON.parse(ls.get('used')||'{}');return u.d===today(
 const rank=l=>{const v=n=>parseFloat(n.slice(7))||99,x=n=>/lite/.test(n)?2:/preview/.test(n)?1:0;return l.filter(n=>/flash/.test(n)).sort((a,b)=>x(a)-x(b)||v(b)-v(a))};
 // an overloaded model is left alone for two minutes while the others do the work
 const hot={};
+let fine=false;
+const better=()=>(all0||[]).some(n=>/flash/.test(n)&&!/lite/.test(n)&&!used().includes(n)&&!(hot[n]>Date.now()));
 async function gen(parts,schema,alt,lite){let tried=0;const first=lite?rank(all0||=await models(ls.get('key'))).at(-1):model||(auto||=best(await models(ls.get('key'))));let err;
   for(let round=0;;round++){let full=null;
-    for(let i=0,l=[first];i<l.length;i++){const m=l[i];if(used().includes(m)){}else if(hot[m]>Date.now()&&!round)full??=hot[m+'!'];else try{if(tried++===1&&alt)parts=alt();const j=await gen1(m,parts,schema);delete hot[m];return j}catch(x){if(!x.day&&!x.busy&&!(i&&(x.status===404||x.status===400)))throw x;
+    for(let i=0,l=[first];i<l.length;i++){const m=l[i];if(used().includes(m)){}else if(hot[m]>Date.now()&&!round)full??=hot[m+'!'];else try{if(tried++===1&&alt)parts=alt();const j=await gen1(m,parts,schema);delete hot[m];if(/lite/.test(m)&&m!==model)j.lite=true;return j}catch(x){if(!x.day&&!x.busy&&!(i&&(x.status===404||x.status===400)))throw x;
         if(x.busy){full=x;hot[m]=Date.now()+12e4;hot[m+'!']=x;note('דגם אחד של Google עמוס או לא עונה, עובר לדגם אחר.')}
         if(x.day){err=x;ls.set('used',JSON.stringify({d:today(),k:ls.get('key').slice(-6),m:[...new Set([...used(),m])]}))}}
-      if(!i)l.push(...rank(all0||=await models(ls.get('key'))).filter(n=>n!==first))}
+      if(!i)l.push(...rank(all0||=await models(ls.get('key'))).filter(n=>n!==first&&!(fine&&/lite/.test(n))))}
     if(!full){if(err)throw err;const e=Error(DAYMSG);e.status=429;e.day=true;throw e}
     if(round>=6)throw full;const s=[10,20,30,45,60,60][round];note(`כל הדגמים של Google עמוסים כרגע, מנסה שוב בעוד ${s} שניות.`);await wait(s*1000);note('')}}
 async function gen1(m,parts,schema){if(!m)throw Error('לא נמצא מודל מתאים למפתח הזה.');
@@ -252,23 +254,27 @@ function addSegs(r,j,off,len){for(const s of j.speakers||[])if(!r.sp.some(x=>x.i
 // stretches of 20s or more, as loud as the rest of the part, that no line of the transcript covers
 function holes(r,l,a,e,off){const med=(x,y)=>{const q=Float32Array.from(l.subarray(x,y)).sort();return q[q.length>>1]},m=med(a,e),o=[];let c=a;
   for(const g of[...r.segs.filter(g=>g.e*10>off+a&&g.s*10<off+e),{s:(off+e)/10,e:0}]){const s=Math.round(g.s*10)-off;if(s-c>=200&&med(c,s)>=m-8)o.push([c,s]);c=Math.max(c,Math.round(g.e*10)-off)}return o}
-const ask=(r,p,raw)=>{const text={text:prompt(r.sp,p.length/SR)},wav=()=>[{inlineData:{mimeType:'audio/wav',data:b64wav(up(p))}},text];if(!raw||p.length<=130*SR){if(r.done?.length||r.segs?.length||live)return gen(wav(),SCH);
+const ask=(r,p,raw)=>{const text={text:prompt(r.sp,p.length/SR)},wav=()=>[{inlineData:{mimeType:'audio/wav',data:b64wav(up(p))}},text];if(!raw||p.length<=130*SR){if(r.done?.length||r.segs?.length||live||fine)return gen(wav(),SCH);
     // very first text: when the main model is slow, ask the quickest one too and take whichever answers first
     return new Promise((ok,no)=>{let open=1,fail;const bad=x=>{fail??=x;if(!--open){clearTimeout(tm);no(fail)}},won=j=>{clearTimeout(tm);ok(j)},tm=setTimeout(()=>{open++;const m=model||auto;if(m){const e=Error('השירות של Google עמוס כרגע. מה שתומלל נשמר. נסו שוב בעוד כמה דקות.');e.busy=true;hot[m]=Date.now()+12e4;hot[m+'!']=e}gen(wav(),SCH,null,true).then(won,bad)},LATE/2);gen(wav(),SCH).then(won,bad)})}return gen([{inlineData:{mimeType:raw.mime,data:tob64(raw.b)}},text],SCH,p.length<=370*SR?wav:null)};
 // when an answer comes back cut, the part is sent again as two halves
 async function ask2(r,p,l,raw){try{return[[await ask(r,p,raw),0,p.length/SR]]}catch(x){if(/מפתח/.test(x.message))throw x;if(raw&&(x.status===400||x.status===413)&&l.length<3700)return ask2(r,p,l);if(!(/לא שלמה/.test(x.message)||raw&&(x.status===400||x.status===413))||l.length<600)throw x;note('הקטע ארוך מדי, מחלק אותו לשניים.');let m=l.length>>1;for(let i=m-50;i<m+50;i++)if(l[i]<l[m])m=i;const a=await ask2(r,p.subarray(0,m*FR),l.subarray(0,m)),b=await ask2(r,p.subarray(m*FR),l.subarray(m));return[...a,...b.map(([j,o,n])=>[j,o+m/10,n])]}}
 let slow=false;
-const goOn=()=>{if(busy||live||mr||blocked||!ls.get('key')||document.hidden||document.querySelector('dialog[open]'))return;const r=recs.find(r=>!r.demo&&!r.full&&r.auto&&(r.auto.d!==today()||!r.auto.next&&r.auto.n<8&&Date.now()>=r.auto.at));if(r){if(cur!==r&&au.paused)show(r);run(r)}};
+const draft=(r,k,A)=>{r.draft=(r.draft||[]).filter(x=>x!==k);if(A.some(([j])=>j.lite))r.draft.push(k)};
+async function refine(r){const K=r.draft;fine=true;r.done=r.done.filter(k=>!K.includes(k));r.fine=true;r.full=false;const S=r.sum;await run(r);fine=false;r.fine=false;
+  // no better model left for now: keep the text there is and try again later
+  if(!r.full){r.done.push(...K.filter(k=>!r.done.includes(k)));r.full=true;r.err='';r.auto=null;r.sum??=S;r.fineAt=Date.now()+9e5}await save(r);if(cur===r)render()}
+const goOn=async()=>{if(busy||live||mr||blocked||!ls.get('key')||document.hidden||document.querySelector('dialog[open]'))return;const r=recs.find(r=>!r.demo&&!r.full&&r.auto&&(r.auto.d!==today()||!r.auto.next&&r.auto.n<8&&Date.now()>=r.auto.at));if(r){if(cur!==r&&au.paused)show(r);run(r);return}const f=recs.find(r=>!r.demo&&r.full&&r.draft?.length&&!(r.fineAt>Date.now()));if(!f)return;try{all0||=await models(ls.get('key'))}catch{return}if(better()&&!busy&&!live&&!mr)refine(f)};
 setInterval(goOn,30000);document.addEventListener('visibilitychange',goOn);
 async function run(r){if(busy||live)return;const ai=!!ls.get('key')&&!blocked,first=!r.lvDone;if(!first&&!ai){openCfg();return}
-  busy=r;r.err='';lock();if(ai){r.auto=r.auto?.d===today()?{d:r.auto.d,n:r.auto.n+1}:{d:today(),n:1};r.auto.at=0;save(r)}const lv=[],pool=new Set;let bad=0;const step=(t,p)=>{r.step=t;r.prog=p;r.t0=Date.now();hint='';work()};
-  try{step('קורא את ההקלטה…',0);let off=0,done=0,ok=0,fatal=null;slow=false;const est=first?await guess(r.blob).catch(()=>0):r.dur;if(!r.done.length){r.ch=est>2400?LONG:CH;r.pz=est>2400?LONG*2:600;r.head=true;r.exact=true;r.big=est>7200;r.trim=est>1200&&!ls.get('notrim');r.keep=null;if(r.trim){r.keep={};r.goal=est>7200?720:LONG;r.segs=[];r.gaps=[]}}else r.ch||=300;
-    const tell=()=>{const T=Math.max(r.dur,est);if(pool.size)step(`${pool.size>1?`מתמלל ${pool.size} קטעים במקביל`:'מתמלל'}. מוכנות ${fmt(ok)} מתוך ${fmt(T)}. אפשר כבר להאזין ולקרוא.`,Math.min(1,ok/(T||1)))};
+  busy=r;r.err='';lock();if(ai&&!r.fine){r.auto=r.auto?.d===today()?{d:r.auto.d,n:r.auto.n+1}:{d:today(),n:1};r.auto.at=0;save(r)}const lv=[],pool=new Set;let bad=0;const step=(t,p)=>{r.step=t;r.prog=p;r.t0=Date.now();hint='';work()};
+  try{step('קורא את ההקלטה…',0);let off=0,done=0,ok=0,fatal=null;slow=false;const est=first?await guess(r.blob).catch(()=>0):r.dur;if(!r.done.length&&!r.fine){r.draft=[];r.ch=est>2400?LONG:CH;r.pz=est>2400?LONG*2:600;r.head=true;r.exact=true;r.big=est>7200;r.trim=est>1200&&!ls.get('notrim');r.keep=null;if(r.trim){r.keep={};r.goal=est>7200?720:r.ch;r.segs=[];r.gaps=[]}}else r.ch||=300;
+    const tell=()=>{const T=Math.max(r.dur,est);if(pool.size)step(`${r.fine?'משפר את הדיוק בדגם טוב יותר':pool.size>1?`מתמלל ${pool.size} קטעים במקביל`:'מתמלל'}. מוכנות ${fmt(ok)} מתוך ${fmt(T)}. אפשר כבר להאזין ולקרוא.`,Math.min(1,ok/(T||1)))};
     // only the parts with speech, joined with a short silence; every line gets its real time back
     let pk=[],pn=0,from=0;const flush=async to=>{const S=pk,cover=(to-from)/10;pk=[];pn=0;from=to;if(!S.length){ok+=cover;return}const k='p'+S[0].o;if(r.done.includes(k)){ok+=cover;return}
       while(pool.size>=(slow||!r.done.length?1:3))await Promise.race(pool);if(fatal)throw fatal;
       const job=(async()=>{const sp=[];let n=0;for(const x of S){const z=sp.at(-1);if(z&&z.o+z.n===x.o){x.at=n;z.n+=x.n}else{if(z)n+=15;x.at=n;sp.push({a:n,o:x.o,n:x.n})}n+=x.n}const p=new Float32Array(n*FR);for(const x of S)p.set(x.p,x.at*FR);S.length=0;const l=levels(p),T={segs:[],sp:r.sp};
-        try{for(const[q,o,m]of await ask2(r,p,l,{mime:'audio/flac',b:flac(up(p))}))addSegs(T,q,o,m);for(const[x,y]of holes(T,l,0,n,0)){note('משלים קטע שדולג.');addSegs(T,await ask(r,p.subarray(x*FR,y*FR)),x/10,(y-x)/10)}
+        try{const A=await ask2(r,p,l,{mime:'audio/flac',b:flac(up(p))});draft(r,k,A);for(const[q,o,m]of A)addSegs(T,q,o,m);for(const[x,y]of holes(T,l,0,n,0)){note('משלים קטע שדולג.');addSegs(T,await ask(r,p.subarray(x*FR,y*FR)),x/10,(y-x)/10)}
           const real=(s,e)=>{let b=sp[0],m=-1e9;for(const z of sp){const v=Math.min(e,(z.a+z.n)/10)-Math.max(s,z.a/10);if(v>m){m=v;b=z}}const c=v=>b.o/10+Math.max(0,Math.min(b.n/10,v-b.a/10));return[Math.min(c(s),b.o/10+b.n/10-.5),c(e)]};
           r.segs=r.segs.filter(g=>!sp.some(z=>g.s>=z.o/10&&g.s<(z.o+z.n)/10));for(const g of T.segs){const[a,b]=real(g.s,g.e);r.segs.push({...g,s:a,e:Math.max(a+.5,b)})}r.segs.sort((x,y)=>x.s-y.s);
           for(const[x,y]of holes(T,l,0,n,0))r.gaps.push(real(x/10,y/10));r.gaps.sort((x,y)=>x[0]-y[0]);r.done.push(k)}catch(x){if(!/קטע מההקלטה/.test(x.message))throw x;bad++;r.err=x.message}
@@ -281,7 +287,7 @@ async function run(r){if(busy||live)return;const ai=!!ls.get('key')&&!blocked,fi
           // the first part goes alone, so the next ones already know the voices
           while(pool.size>=(slow||!r.done.length?1:3))await Promise.race(pool);if(fatal)throw fatal;
           const job=(async()=>{let mx=-90;for(let i=a;i<e;i++)mx=Math.max(mx,l[i]);
-          if(mx>-60&&e-a>5)try{const j=await ask2(r,p,l.subarray(a,e),whole?raw:{mime:'audio/flac',b:flac(up(p))});r.segs=r.segs.filter(g=>g.s<s/10||g.s>=(s+e-a)/10);for(const[q,o,n]of j)addSegs(r,q,s/10+o,n);r.gaps??=[];
+          if(mx>-60&&e-a>5)try{const j=await ask2(r,p,l.subarray(a,e),whole?raw:{mime:'audio/flac',b:flac(up(p))});draft(r,k,j);r.segs=r.segs.filter(g=>g.s<s/10||g.s>=(s+e-a)/10);for(const[q,o,n]of j)addSegs(r,q,s/10+o,n);r.gaps??=[];
             for(const[x,y]of holes(r,l,a,e,at)){note('משלים קטע שדולג.');addSegs(r,await ask(r,pcm.subarray(x*FR,y*FR)),(at+x)/10,(y-x)/10)}
             for(const[x,y]of holes(r,l,a,e,at))r.gaps.push([(at+x)/10,(at+y)/10]);r.gaps.sort((x,y)=>x[0]-y[0]);r.done.push(k)}catch(x){if(!/קטע מההקלטה/.test(x.message))throw x;bad++;r.err=x.message}else r.done.push(k);
           ok+=(e-a)/10;await save(r)})().catch(x=>{fatal??=x}).finally(()=>{pool.delete(job);tell();if(cur===r)render()});pool.add(job);tell()}
@@ -349,7 +355,7 @@ function anal(r){const S=real(r),L={ev:evs(r)},bad=S.filter(g=>sev(r,g)).sort((a
   ${cnt.length?`<h3 style="margin-top:22px">סוגי הסימונים</h3>${cnt.map(([n,c])=>`<div style="margin-top:8px"><div class="row sp"><span>${n}</span><b>${c}</b></div><div class="bar"><i style="width:${c/mx*100}%;background:var(--red)"></i></div></div>`).join('')}`:''}</div></div>`}
 const shown=r=>{const q=$('q').value.trim();return(songs?r.segs:real(r)).filter(g=>(!who||(who==='*'?staff(r,g.sp):g.sp===who))&&(!q||(g.text+' '+g.orig).includes(q)))};
 function trans(r){const s=[...new Set(real(r).map(g=>g.sp))],ns=r.segs.length-real(r).length;if(who!=='*'&&!s.includes(who))who='';$('chips').innerHTML=s.length?['','*',...s].map(k=>`<button data-who="${esc(k)}" aria-pressed="${k===who}">${k==='*'?'רק הצוות':k?esc(nm(r,k)):'כולם'}</button>`).join('')+(ns?`<button data-song aria-pressed="${songs}">שירה ומוזיקה (${ns})</button>`:''):'';$('copy').disabled=$('dl').disabled=$('pdf2').disabled=!s.length;lastOn=-1;
-  $('all').textContent=r.demo||!s.length?'':r.full?`כל ההקלטה תומללה, עד ${fmt(r.dur)}.`+(cutLen(r)>60?` לפני התמלול הוסרו ${fmt(cutLen(r))} שבהם לא זוהה דיבור.`:'')+(r.gaps?.length?' בקטעים האלה לא זוהו מילים, כדאי להאזין:':''):live===r?'':'התמלול עוד לא הושלם.';$('gaps').innerHTML=(r.gaps||[]).map(([a,b])=>tb(a)+`<span class="mut">עד ${fmt(b)}</span>`).join('');
+  $('all').textContent=r.demo||!s.length?'':r.full?`כל ההקלטה תומללה, עד ${fmt(r.dur)}.`+(cutLen(r)>60?` לפני התמלול הוסרו ${fmt(cutLen(r))} שבהם לא זוהה דיבור.`:'')+(r.draft?.length?` ${r.draft.length===1?'קטע אחד תומלל':r.draft.length+' קטעים תומללו'} בדגם מהיר ופחות מדויק. האתר ישפר אותם לבד כשדגם טוב יותר יתפנה.`:'')+(r.gaps?.length?' בקטעים האלה לא זוהו מילים, כדאי להאזין:':''):live===r?'':'התמלול עוד לא הושלם.';$('gaps').innerHTML=(r.gaps||[]).map(([a,b])=>tb(a)+`<span class="mut">עד ${fmt(b)}</span>`).join('');
   {const c=r.demo||cutLen(r)<=60?[]:cuts(r);$('cutd').hidden=!c.length;$('cuts').innerHTML=c.map(([a,b,,k])=>`<button class="t" data-at="${Math.max(a,k-3)}" aria-label="האזנה לקטע שהוסר, ${fmt(a)} עד ${fmt(b)}">${fmt(a)} עד ${fmt(b)}</button>`).join('')}
   $('list').innerHTML=shown(r).map(g=>item(r,g)).join('')||`<li class="li mut">${s.length?'לא נמצאו משפטים מתאימים.':live===r?'מחכה לדיבור…':'עדיין אין תמלול להקלטה הזו.'}</li>`}
 function draw(){{const r=cur,M=r&&r.dur?real(r).filter(g=>sev(r,g)).sort((a,b)=>sev(r,b)-sev(r,a)).slice(0,60):[];$('marks').innerHTML=M.map(g=>{const f=g.s/r.dur;return`<i class="s${sev(r,g)}" style="left:calc(10px + (100% - 20px)*${f.toFixed(4)})"></i>`}).join('');$('skipq').hidden=cutLen(r)<=60}
