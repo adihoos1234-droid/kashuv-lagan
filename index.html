@@ -2,7 +2,7 @@
 <html lang="he" dir="rtl"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>קשוב לגן</title>
-<meta name="build" content="2026-12-24.1">
+<meta name="build" content="2026-12-24.2">
 <meta name="claude:search" content="Hebrew tool for parents that transcribes and analyses recordings. A person uploads or records audio, sees a loudness timeline with loud moments marked in red, reads a transcript by speaker, bookmarks lines and exports a report. Yellow and white right-to-left layout with a sticky audio player. Also known as: voice recording analyser, shout detector, transcription app.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700&family=Rubik:wght@600;700&display=swap">
 <style>
@@ -190,12 +190,13 @@ function loud(r){const l=r.lv;if(!l?.length)return{ev:[],base:-40};const k=l.len
 // ---------- Gemini ----------
 const S=(p,r)=>({type:'OBJECT',properties:p,required:r||Object.keys(p)}),STR={type:'STRING'},EN=e=>({type:'STRING',enum:e}),ARR=i=>({type:'ARRAY',items:i});
 const SCH=S({speakers:ARR(S({id:STR,role:EN(['staff','child','other']),voice:STR})),segments:ARR(S({start:STR,end:STR,speaker:STR,text:STR,original:STR,tone:EN(Object.keys(TONE)),flag:EN(['none',...Object.keys(FLAG)]),reason:STR}))});
-const prompt=(sp,len,heard)=>`תמלל את ההקלטה מילה במילה, בעברית. ייתכן שהיא מגן ילדים, עם רעש וכמה דוברים. אורך הקטע ${fmt(len)}.
+const prompt=(sp,len,heard,vs=[])=>`תמלל את ההקלטה מילה במילה, בעברית. זו הקלטה מגן ילדים עם רעש וכמה דוברים, או שיחה בין מבוגרים, למשל הורה וגננת, גם בטלפון. אורך הקטע ${fmt(len)}.
 כללים:
 - כתוב רק מה שנשמע בפועל. אל תנחש ואל תשלים. מילה לא ברורה: [לא ברור]. אם אין דיבור, בכי, צעקה, שירה או מוזיקה, החזר segments ריק.
 - דיוק במילים חשוב מהכול. הקשב לכל משפט פעמיים. כתוב עברית מדוברת כמו שנאמרה, בלי לתקן את הדובר ובלי לסכם. מילה שלא מתחברת למשפט היא סימן שלא נשמעה נכון, חזור והקשב לה, ואם עדיין אינה ברורה כתוב [לא ברור].
-${heard?`- תוכנת תמלול נוספת שמעה באותו קטע: ${JSON.stringify(heard)}. זה רק עזר ויש בו טעויות. השווה אותו למה שאתה שומע. כשיש הבדל, הקשב שוב ובחר את מה שנאמר בפועל. אל תעתיק ממנו מילים שלא נשמעות, ואל תשמיט דיבור רק כי הוא חסר בו.\n`:''}- start ו-end בפורמט MM:SS מתחילת הקטע הזה. פסקה חדשה בכל חילוף דובר, ולכל היותר 20 שניות.
-- speaker: מזהה קצר כמו "צוות 1", "ילד 1", "לא ידוע". השתמש באותו מזהה לאותו קול.${sp.length?` דוברים מוכרים מקטעים קודמים: ${JSON.stringify(sp)}. השתמש במזהה קיים רק אם הקול תואם.`:''}
+${heard?`- תוכנת תמלול נוספת שמעה באותו קטע: ${JSON.stringify(heard)}. זה רק עזר ויש בו טעויות. אם יש שם אותיות בתחילת שורה, כל אות היא קול אחר, וזה סימן טוב לחילופי דוברים. השווה אותו למה שאתה שומע. כשיש הבדל, הקשב שוב ובחר את מה שנאמר בפועל. אל תעתיק ממנו מילים שלא נשמעות, ואל תשמיט דיבור רק כי הוא חסר בו.\n`:''}- start ו-end בפורמט MM:SS מתחילת הקטע הזה. פסקה חדשה בכל חילוף דובר, ולכל היותר 12 שניות.
+- חילופי דוברים: לפני שאתה כותב, קבע כמה קולות שונים יש בקטע ומי מדבר מתי. בשיחה הדוברים מתחלפים הרבה, גם באמצע משפט וגם בתגובות קצרות כמו "כן" או "נכון". שאלה והתשובה עליה הן בדרך כלל של שני דוברים. אל תחבר שני קולות לפסקה אחת, ואל תמשיך עם אותו דובר מתוך הרגל. קול שנשמע דרך טלפון הוא דובר נפרד.
+- speaker: "צוות 1", "צוות 2" לאנשי הגן, "ילד 1" לילדים, "מבוגר 1" להורה או למבוגר אחר, "לא ידוע" כשאי אפשר לדעת. לא באנגלית. אותו קול מקבל תמיד אותו מזהה, וקול אחר מקבל מזהה אחר.${sp.length?` דוברים מוכרים מקטעים קודמים: ${JSON.stringify(sp)}. השתמש במזהה קיים רק אם הקול תואם.`:''}${vs.length?` אחרי ההוראות מצורפות דוגמאות קול קצרות של ${vs.join(', ')}. הן רק לזיהוי הקול: השווה אליהן כל משפט, ואל תתמלל אותן. קול שלא דומה לאף דוגמה הוא דובר חדש.`:''}
 ${ls.get('words')?'- שמות ומילים שעשויים להופיע, כתוב אותם כך רק אם הם באמת נשמעים: '+JSON.stringify(ls.get('words'))+'\n':''}- voice: תיאור קצר של הקול לזיהוי בהמשך.
 - דיבור בשפה אחרת: text הוא תרגום לעברית ו-original הוא המקור. אחרת original ריק.
 - tone לפי איך שזה נשמע, לא לפי המילים: ${Object.keys(EXPL).map(k=>k+' = '+EXPL[k]).join('; ')}. shout רק אם באמת צועקים. קול רם וחגיגי בשיר או במשחק אינו צעקה.
@@ -256,20 +257,26 @@ function addSegs(r,j,off,len){for(const s of j.speakers||[])if(!r.sp.some(x=>x.i
 function holes(r,l,a,e,off){const med=(x,y)=>{const q=Float32Array.from(l.subarray(x,y)).sort();return q[q.length>>1]},m=med(a,e),o=[];let c=a;
   for(const g of[...r.segs.filter(g=>g.e*10>off+a&&g.s*10<off+e),{s:(off+e)/10,e:0}]){const s=Math.round(g.s*10)-off;if(s-c>=200&&med(c,s)>=m-8)o.push([c,s]);c=Math.max(c,Math.round(g.e*10)-off)}return o}
 // a second listener: Google's transcription model writes down the words, and the main model checks them against the sound. Extra help only, so any failure just goes on without it
-let ear={off:false,bad:0,wav:false,at:0};
+let ear={off:false,bad:0,wav:false,at:0,dia:true,ts:false};
 async function listen(p){if(ear.off||Date.now()<ear.at||ls.get('noear'))return'';
-  for(let n=0;n<2;n++){const x=up(p),c=new AbortController,tm=setTimeout(()=>c.abort(),LATE),t0=Date.now(),voc=ls.get('words').split(/[,،\n]/).map(s=>s.trim()).filter(Boolean).slice(0,100);let size=0;
-    try{const body=JSON.stringify({model:'gemini-transcribe-1',store:false,input:[{type:'audio',data:ear.wav?b64wav(x):tob64(flac(x)),mime_type:ear.wav?'audio/wav':'audio/flac'}],generation_config:{transcription_config:{language_codes:['he-IL'],...(voc.length&&{custom_vocabulary:voc})}}});size=body.length;
+  for(let n=0;n<3;n++){const x=up(p),c=new AbortController,tm=setTimeout(()=>c.abort(),LATE),t0=Date.now(),voc=ls.get('words').split(/[,،\n]/).map(s=>s.trim()).filter(Boolean).slice(0,100);let size=0;
+    try{const body=JSON.stringify({model:'gemini-transcribe-1',store:false,input:[{type:'audio',data:ear.wav?b64wav(x):tob64(flac(x)),mime_type:ear.wav?'audio/wav':'audio/flac'}],generation_config:{transcription_config:{language_codes:['he-IL'],...(ear.dia&&{mode:{type:'verbatim',diarization_mode:'speaker',...(ear.ts&&{timestamp_granularities:['word']})}}),...(voc.length&&{custom_vocabulary:voc})}}});size=body.length;
       const r=await fetch(API+'interactions',{method:'POST',signal:c.signal,headers:{'x-goog-api-key':ls.get('key'),'content-type':'application/json'},body}),j=await r.json().catch(()=>({}));
-      if(r.ok){const s=(j.steps||j.outputs||[]).flatMap(s=>s.content||[s]).map(c=>c.text||'').join(' ').trim()||j.output_text||'';logit('models/gemini-transcribe-1:',t0,size,'ok');ear.bad=s?0:ear.bad+1;if(ear.bad>3)ear.off=true;return s.slice(0,12000)}
+      if(r.ok){const C=(j.steps||j.outputs||[]).flatMap(s=>s.content||[s]),W=C.flatMap(c=>c.annotations||[]).filter(w=>w.text&&w.speaker),ids=[...new Set(W.map(w=>w.speaker))];let s=C.map(c=>c.text||'').join(' ').trim()||j.output_text||'';
+        if(W.length){let z;s=W.map(w=>{const h=w.speaker===z?' ':'\n'+String.fromCharCode(65+ids.indexOf(w.speaker)%26)+': ';z=w.speaker;return h+w.text}).join('').trim()}else if(s)ear.ts=true;logit('models/gemini-transcribe-1:',t0,size,'ok');ear.bad=s?0:ear.bad+1;if(ear.bad>3)ear.off=true;return s.slice(0,12000)}
       logit('models/gemini-transcribe-1:',t0,size,r.status+' '+String(j.error?.message||'').slice(0,70));
-      if(r.status===400&&!ear.wav){ear.wav=true;continue}
+      if(r.status===400&&ear.dia&&!/mime|format|audio/i.test(j.error?.message||'')){ear.dia=false;continue}if(r.status===400&&!ear.wav){ear.wav=true;continue}
       if(r.status<500&&r.status!==429)ear.off=true;else ear.at=Date.now()+(r.status===429?6e4:3e4)}
     catch(e){logit('models/gemini-transcribe-1:',t0,size,'no answer');if(++ear.bad>2)ear.at=Date.now()+3e5,ear.bad=0}finally{clearTimeout(tm)}
     return''}return''}
-const ask=async(r,p,raw)=>{const heard=live?'':await listen(p);if(!live){r.ears??=[0,0];r.ears[heard?0:1]++}const text={text:prompt(r.sp,p.length/SR,heard)},wav=()=>[{inlineData:{mimeType:'audio/wav',data:b64wav(up(p))}},text];if(!raw||p.length<=130*SR){if(r.done?.length||r.segs?.length||live||fine)return gen(wav(),SCH);
+// a few seconds of every voice go along with the next parts, so the same person keeps the same name
+const pcm16=p=>Int16Array.from(p,x=>Math.max(-1,Math.min(1,x))*32767),keepVoices=(r,p,A)=>{r.vs??={};for(const[j,o,n]of A)for(const g of j.segments||[]){const id=g.speaker;if(!/^(צוות|מבוגר|ילד) /.test(id||'')||g.tone==='song'||g.tone==='cry'||g.tone==='shout')continue;const a=o+sec(g.start)+.5,e=o+Math.min(n,sec(g.end))-.5,d=Math.min(6,e-a);if(!(d>=2))continue;const old=r.vs[id];if(old?(old.fix||old.d>=d):Object.keys(r.vs).length>=5)continue;r.vs[id]={d,p:pcm16(p.subarray(Math.round(a*SR),Math.round((a+d)*SR)))}}for(const k in r.vs)r.vs[k].fix=true};
+// other names the model may give ("speaker 2") become ours, by role
+const names=(r,j)=>{const M=r.al??={},R=Object.fromEntries((j.speakers||[]).map(s=>[s.id,s.role])),have=new Set([...r.sp.map(s=>s.id),...(j.speakers||[]).map(s=>s.id),...(j.segments||[]).map(g=>g.speaker)]),fix=id=>{if(!id||/^(צוות|ילד|מבוגר|רקע|לא ידוע)/.test(id))return id;const b=R[id]==='staff'?'צוות':R[id]==='child'?'ילד':'מבוגר';return M[id+b]??=(()=>{let n=1;while(have.has(b+' '+n))n++;have.add(b+' '+n);return b+' '+n})()};for(const s of j.speakers||[])s.id=fix(s.id);for(const g of j.segments||[])g.speaker=fix(g.speaker);return j};
+const ask=async(r,p,raw)=>names(r,await ask1(r,p,raw));
+const ask1=async(r,p,raw)=>{const V=live?[]:Object.entries(r.vs||{}),more=V.flatMap(([k,v])=>[{text:'דוגמת קול, '+k+':'},{inlineData:{mimeType:'audio/wav',data:b64wav(up(Float32Array.from(v.p,x=>x/32767)))}}]);const heard=live?'':await listen(p);if(!live){r.ears??=[0,0];r.ears[heard?0:1]++}const text={text:prompt(r.sp,p.length/SR,heard,V.map(v=>v[0]))},wav=()=>[{inlineData:{mimeType:'audio/wav',data:b64wav(up(p))}},text,...more];if(!raw||p.length<=130*SR){if(r.done?.length||r.segs?.length||live||fine)return gen(wav(),SCH);
     // very first text: when the main model is slow, ask the quickest one too and take whichever answers first
-    return new Promise((ok,no)=>{let open=1,fail;const bad=x=>{fail??=x;if(!--open){clearTimeout(tm);no(fail)}},won=j=>{clearTimeout(tm);ok(j)},tm=setTimeout(()=>{open++;const m=model||auto;if(m){const e=Error('השירות של Google עמוס כרגע. מה שתומלל נשמר. נסו שוב בעוד כמה דקות.');e.busy=true;hot[m]=Date.now()+12e4;hot[m+'!']=e}gen(wav(),SCH,null,true).then(won,bad)},LATE*1.1);gen(wav(),SCH).then(won,bad)})}return gen([{inlineData:{mimeType:raw.mime,data:tob64(raw.b)}},text],SCH,p.length<=370*SR?wav:null)};
+    return new Promise((ok,no)=>{let open=1,fail;const bad=x=>{fail??=x;if(!--open){clearTimeout(tm);no(fail)}},won=j=>{clearTimeout(tm);ok(j)},tm=setTimeout(()=>{open++;const m=model||auto;if(m){const e=Error('השירות של Google עמוס כרגע. מה שתומלל נשמר. נסו שוב בעוד כמה דקות.');e.busy=true;hot[m]=Date.now()+12e4;hot[m+'!']=e}gen(wav(),SCH,null,true).then(won,bad)},LATE*1.1);gen(wav(),SCH).then(won,bad)})}return gen([{inlineData:{mimeType:raw.mime,data:tob64(raw.b)}},text,...more],SCH,p.length<=370*SR?wav:null)};
 // when an answer comes back cut, the part is sent again as two halves
 async function ask2(r,p,l,raw){try{return[[await ask(r,p,raw),0,p.length/SR]]}catch(x){if(/מפתח/.test(x.message))throw x;if(raw&&(x.status===400||x.status===413)&&l.length<3700)return ask2(r,p,l);if(!(/לא שלמה/.test(x.message)||raw&&(x.status===400||x.status===413))||l.length<600)throw x;note('הקטע ארוך מדי, מחלק אותו לשניים.');let m=l.length>>1;for(let i=m-50;i<m+50;i++)if(l[i]<l[m])m=i;const a=await ask2(r,p.subarray(0,m*FR),l.subarray(0,m)),b=await ask2(r,p.subarray(m*FR),l.subarray(m));return[...a,...b.map(([j,o,n])=>[j,o+m/10,n])]}}
 let slow=false;
@@ -281,13 +288,13 @@ const goOn=async()=>{if(busy||live||mr||blocked||!ls.get('key')||document.hidden
 setInterval(goOn,30000);document.addEventListener('visibilitychange',goOn);
 async function run(r){if(busy||live)return;const ai=!!ls.get('key')&&!blocked,first=!r.lvDone;if(!first&&!ai){openCfg();return}
   busy=r;r.err='';lock();if(ai&&!r.fine){r.auto=r.auto?.d===today()?{d:r.auto.d,n:r.auto.n+1}:{d:today(),n:1};r.auto.at=0;save(r)}const lv=[],pool=new Set;let bad=0;const step=(t,p)=>{r.step=t;r.prog=p;r.t0=Date.now();hint='';work()};
-  try{step('קורא את ההקלטה…',0);let off=0,done=0,ok=0,fatal=null;slow=false;const est=first?await guess(r.blob).catch(()=>0):r.dur;if(!r.done.length&&!r.fine){r.draft=[];r.ears=[0,0];r.ch=est>2400?LONG:CH;r.pz=est>2400?LONG*2:600;r.head=true;r.exact=true;r.big=est>7200;r.trim=est>1200&&!ls.get('notrim');r.keep=null;if(r.trim){r.keep={};r.goal=est>7200?720:r.ch;r.segs=[];r.gaps=[]}}else r.ch||=300;
+  try{step('קורא את ההקלטה…',0);let off=0,done=0,ok=0,fatal=null;slow=false;const est=first?await guess(r.blob).catch(()=>0):r.dur;if(!r.done.length&&!r.fine){r.draft=[];r.ears=[0,0];r.vs={};r.al={};r.sp=[];r.ch=est>2400?LONG:CH;r.pz=est>2400?LONG*2:600;r.head=true;r.exact=true;r.big=est>7200;r.trim=est>1200&&!ls.get('notrim');r.keep=null;if(r.trim){r.keep={};r.goal=est>7200?720:r.ch;r.segs=[];r.gaps=[]}}else r.ch||=300;
     const tell=()=>{const T=Math.max(r.dur,est);if(pool.size)step(`${r.fine?'משפר את הדיוק בדגם טוב יותר':pool.size>1?`מתמלל ${pool.size} קטעים במקביל`:'מתמלל'}. מוכנות ${fmt(ok)} מתוך ${fmt(T)}. אפשר כבר להאזין ולקרוא.`,Math.min(1,ok/(T||1)))};
     // only the parts with speech, joined with a short silence; every line gets its real time back
     let pk=[],pn=0,from=0;const flush=async to=>{const S=pk,cover=(to-from)/10;pk=[];pn=0;from=to;if(!S.length){ok+=cover;return}const k='p'+S[0].o;if(r.done.includes(k)){ok+=cover;return}
       while(pool.size>=(slow||!r.done.length?1:3))await Promise.race(pool);if(fatal)throw fatal;
       const job=(async()=>{const sp=[];let n=0;for(const x of S){const z=sp.at(-1);if(z&&z.o+z.n===x.o){x.at=n;z.n+=x.n}else{if(z)n+=15;x.at=n;sp.push({a:n,o:x.o,n:x.n})}n+=x.n}const p=new Float32Array(n*FR);for(const x of S)p.set(x.p,x.at*FR);S.length=0;const l=levels(p),T={segs:[],sp:r.sp};
-        try{const A=await ask2(r,p,l,{mime:'audio/flac',b:flac(up(p))});draft(r,k,A);for(const[q,o,m]of A)addSegs(T,q,o,m);for(const[x,y]of holes(T,l,0,n,0)){note('משלים קטע שדולג.');addSegs(T,await ask(r,p.subarray(x*FR,y*FR)),x/10,(y-x)/10)}
+        try{const A=await ask2(r,p,l,{mime:'audio/flac',b:flac(up(p))});draft(r,k,A);keepVoices(r,p,A);for(const[q,o,m]of A)addSegs(T,q,o,m);for(const[x,y]of holes(T,l,0,n,0)){note('משלים קטע שדולג.');addSegs(T,await ask(r,p.subarray(x*FR,y*FR)),x/10,(y-x)/10)}
           const real=(s,e)=>{let b=sp[0],m=-1e9;for(const z of sp){const v=Math.min(e,(z.a+z.n)/10)-Math.max(s,z.a/10);if(v>m){m=v;b=z}}const c=v=>b.o/10+Math.max(0,Math.min(b.n/10,v-b.a/10));return[Math.min(c(s),b.o/10+b.n/10-.5),c(e)]};
           r.segs=r.segs.filter(g=>!sp.some(z=>g.s>=z.o/10&&g.s<(z.o+z.n)/10));for(const g of T.segs){const[a,b]=real(g.s,g.e);r.segs.push({...g,s:a,e:Math.max(a+.5,b)})}r.segs.sort((x,y)=>x.s-y.s);
           for(const[x,y]of holes(T,l,0,n,0))r.gaps.push(real(x/10,y/10));r.gaps.sort((x,y)=>x[0]-y[0]);r.done.push(k)}catch(x){if(!/קטע מההקלטה/.test(x.message))throw x;bad++;r.err=x.message}
@@ -300,7 +307,7 @@ async function run(r){if(busy||live)return;const ai=!!ls.get('key')&&!blocked,fi
           // the first part goes alone, so the next ones already know the voices
           while(pool.size>=(slow||!r.done.length?1:3))await Promise.race(pool);if(fatal)throw fatal;
           const job=(async()=>{let mx=-90;for(let i=a;i<e;i++)mx=Math.max(mx,l[i]);
-          if(mx>-60&&e-a>5)try{const j=await ask2(r,p,l.subarray(a,e),whole?raw:{mime:'audio/flac',b:flac(up(p))});draft(r,k,j);r.segs=r.segs.filter(g=>g.s<s/10||g.s>=(s+e-a)/10);for(const[q,o,n]of j)addSegs(r,q,s/10+o,n);r.gaps??=[];
+          if(mx>-60&&e-a>5)try{const j=await ask2(r,p,l.subarray(a,e),whole?raw:{mime:'audio/flac',b:flac(up(p))});draft(r,k,j);keepVoices(r,p,j);r.segs=r.segs.filter(g=>g.s<s/10||g.s>=(s+e-a)/10);for(const[q,o,n]of j)addSegs(r,q,s/10+o,n);r.gaps??=[];
             for(const[x,y]of holes(r,l,a,e,at)){note('משלים קטע שדולג.');addSegs(r,await ask(r,pcm.subarray(x*FR,y*FR)),(at+x)/10,(y-x)/10)}
             for(const[x,y]of holes(r,l,a,e,at))r.gaps.push([(at+x)/10,(at+y)/10]);r.gaps.sort((x,y)=>x[0]-y[0]);r.done.push(k)}catch(x){if(!/קטע מההקלטה/.test(x.message))throw x;bad++;r.err=x.message}else r.done.push(k);
           ok+=(e-a)/10;await save(r)})().catch(x=>{fatal??=x}).finally(()=>{pool.delete(job);tell();if(cur===r)render()});pool.add(job);tell()}
@@ -432,7 +439,7 @@ $('mic').onclick=async()=>{if(mr){mr.stop();return}let ctx,st;try{ctx=new(window
 $('go').onclick=()=>{ls.set('used','');if(!ls.get('key')&&cur.lvDone)openCfg();else run(cur)};
 $('pick').onchange=e=>show(recs.find(r=>r.id===e.target.value));
 $('trim').checked=!ls.get('notrim');$('trim').onchange=e=>ls.set('notrim',e.target.checked?'':'1');
-let yes=null;$('redo').onclick=()=>{const r=cur;$('ask').hidden=false;$('yes').textContent='תמלול מחדש';$('askt').textContent='לתמלל את כל ההקלטה מההתחלה? זה משתמש שוב במכסה של Google, ומוחק כוכבים. השמות שנתתם יישארו.';yes=()=>{$('ask').hidden=true;r.done=[];r.gaps=[];r.full=false;r.sum=null;run(r)}};
+let yes=null;$('redo').onclick=()=>{const r=cur;$('ask').hidden=false;$('yes').textContent='תמלול מחדש';$('askt').textContent='לתמלל את כל ההקלטה מההתחלה? זה משתמש שוב במכסה של Google, ומוחק כוכבים ושמות שנתתם לדוברים, כי הקולות מזוהים מחדש.';yes=()=>{$('ask').hidden=true;r.done=[];r.gaps=[];r.names={};r.full=false;r.sum=null;run(r)}};
 $('del').onclick=()=>{yes=null;$('yes').textContent='מחיקה לצמיתות';$('ask').hidden=false;$('askt').textContent=`למחוק את "${cur.name}" עם התמלול והכוכבים? אי אפשר לשחזר.`};$('no').onclick=()=>$('ask').hidden=true;
 $('yes').onclick=async()=>{if(yes){yes();return}const r=cur;try{await tx('readwrite',s=>{s.delete('~'+r.id);return s.delete(r.id)})}catch{say('המחיקה נכשלה. נסו שוב.');return}recs=recs.filter(x=>x!==r);show(recs[0])};
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset,r=cur;
