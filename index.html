@@ -2,7 +2,7 @@
 <html lang="he" dir="rtl"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>קשוב לגן</title>
-<meta name="build" content="2026-12-23.13">
+<meta name="build" content="2026-12-24.1">
 <meta name="claude:search" content="Hebrew tool for parents that transcribes and analyses recordings. A person uploads or records audio, sees a loudness timeline with loud moments marked in red, reads a transcript by speaker, bookmarks lines and exports a report. Yellow and white right-to-left layout with a sticky audio player. Also known as: voice recording analyser, shout detector, transcription app.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700&family=Rubik:wght@600;700&display=swap">
 <style>
@@ -190,10 +190,11 @@ function loud(r){const l=r.lv;if(!l?.length)return{ev:[],base:-40};const k=l.len
 // ---------- Gemini ----------
 const S=(p,r)=>({type:'OBJECT',properties:p,required:r||Object.keys(p)}),STR={type:'STRING'},EN=e=>({type:'STRING',enum:e}),ARR=i=>({type:'ARRAY',items:i});
 const SCH=S({speakers:ARR(S({id:STR,role:EN(['staff','child','other']),voice:STR})),segments:ARR(S({start:STR,end:STR,speaker:STR,text:STR,original:STR,tone:EN(Object.keys(TONE)),flag:EN(['none',...Object.keys(FLAG)]),reason:STR}))});
-const prompt=(sp,len)=>`תמלל את ההקלטה מילה במילה, בעברית. ייתכן שהיא מגן ילדים, עם רעש וכמה דוברים. אורך הקטע ${fmt(len)}.
+const prompt=(sp,len,heard)=>`תמלל את ההקלטה מילה במילה, בעברית. ייתכן שהיא מגן ילדים, עם רעש וכמה דוברים. אורך הקטע ${fmt(len)}.
 כללים:
 - כתוב רק מה שנשמע בפועל. אל תנחש ואל תשלים. מילה לא ברורה: [לא ברור]. אם אין דיבור, בכי, צעקה, שירה או מוזיקה, החזר segments ריק.
-- start ו-end בפורמט MM:SS מתחילת הקטע הזה. פסקה חדשה בכל חילוף דובר, ולכל היותר 20 שניות.
+- דיוק במילים חשוב מהכול. הקשב לכל משפט פעמיים. כתוב עברית מדוברת כמו שנאמרה, בלי לתקן את הדובר ובלי לסכם. מילה שלא מתחברת למשפט היא סימן שלא נשמעה נכון, חזור והקשב לה, ואם עדיין אינה ברורה כתוב [לא ברור].
+${heard?`- תוכנת תמלול נוספת שמעה באותו קטע: ${JSON.stringify(heard)}. זה רק עזר ויש בו טעויות. השווה אותו למה שאתה שומע. כשיש הבדל, הקשב שוב ובחר את מה שנאמר בפועל. אל תעתיק ממנו מילים שלא נשמעות, ואל תשמיט דיבור רק כי הוא חסר בו.\n`:''}- start ו-end בפורמט MM:SS מתחילת הקטע הזה. פסקה חדשה בכל חילוף דובר, ולכל היותר 20 שניות.
 - speaker: מזהה קצר כמו "צוות 1", "ילד 1", "לא ידוע". השתמש באותו מזהה לאותו קול.${sp.length?` דוברים מוכרים מקטעים קודמים: ${JSON.stringify(sp)}. השתמש במזהה קיים רק אם הקול תואם.`:''}
 ${ls.get('words')?'- שמות ומילים שעשויים להופיע, כתוב אותם כך רק אם הם באמת נשמעים: '+JSON.stringify(ls.get('words'))+'\n':''}- voice: תיאור קצר של הקול לזיהוי בהמשך.
 - דיבור בשפה אחרת: text הוא תרגום לעברית ו-original הוא המקור. אחרת original ריק.
@@ -243,7 +244,7 @@ async function gen(parts,schema,alt,lite){let tried=0;const first=lite?rank(all0
     if(!full){if(err)throw err;const e=Error(DAYMSG);e.status=429;e.day=true;throw e}
     if(round>=6)throw full;const s=[10,20,30,45,60,60][round];note(`כל הדגמים של Google עמוסים כרגע, מנסה שוב בעוד ${s} שניות.`);await wait(s*1000);note('')}}
 async function gen1(m,parts,schema){if(!m)throw Error('לא נמצא מודל מתאים למפתח הזה.');
-  const ask=th=>api('models/'+m+':generateContent',{contents:[{role:'user',parts}],generationConfig:{temperature:0,maxOutputTokens:32768,responseMimeType:'application/json',responseSchema:schema,...(th&&{thinkingConfig:{thinkingLevel:'LOW'}})}});
+  const ask=th=>api('models/'+m+':generateContent',{contents:[{role:'user',parts}],generationConfig:{...(/^gemini-[12]\./.test(m)&&{temperature:0}),maxOutputTokens:32768,responseMimeType:'application/json',responseSchema:schema,...(th&&{thinkingConfig:{thinkingLevel:'LOW'}})}});
   let j;try{j=await ask(!noThink)}catch(x){if(x.status!==400||noThink||!/think/i.test(x.message))throw x;noThink=true;j=await ask(false)}
   const c=j.candidates?.[0],t=c?.content?.parts?.filter(p=>!p.thought).map(p=>p.text||'').join('');
   try{return JSON.parse(t)}catch{throw Error(j.promptFeedback?.blockReason||/SAFETY|PROHIBITED/.test(c?.finishReason)?'Google סירבה לעבד קטע מההקלטה.':'התקבלה תשובה לא שלמה לקטע מההקלטה.')}}
@@ -254,9 +255,21 @@ function addSegs(r,j,off,len){for(const s of j.speakers||[])if(!r.sp.some(x=>x.i
 // stretches of 20s or more, as loud as the rest of the part, that no line of the transcript covers
 function holes(r,l,a,e,off){const med=(x,y)=>{const q=Float32Array.from(l.subarray(x,y)).sort();return q[q.length>>1]},m=med(a,e),o=[];let c=a;
   for(const g of[...r.segs.filter(g=>g.e*10>off+a&&g.s*10<off+e),{s:(off+e)/10,e:0}]){const s=Math.round(g.s*10)-off;if(s-c>=200&&med(c,s)>=m-8)o.push([c,s]);c=Math.max(c,Math.round(g.e*10)-off)}return o}
-const ask=(r,p,raw)=>{const text={text:prompt(r.sp,p.length/SR)},wav=()=>[{inlineData:{mimeType:'audio/wav',data:b64wav(up(p))}},text];if(!raw||p.length<=130*SR){if(r.done?.length||r.segs?.length||live||fine)return gen(wav(),SCH);
+// a second listener: Google's transcription model writes down the words, and the main model checks them against the sound. Extra help only, so any failure just goes on without it
+let ear={off:false,bad:0,wav:false,at:0};
+async function listen(p){if(ear.off||Date.now()<ear.at||ls.get('noear'))return'';
+  for(let n=0;n<2;n++){const x=up(p),c=new AbortController,tm=setTimeout(()=>c.abort(),LATE),t0=Date.now(),voc=ls.get('words').split(/[,،\n]/).map(s=>s.trim()).filter(Boolean).slice(0,100);let size=0;
+    try{const body=JSON.stringify({model:'gemini-transcribe-1',store:false,input:[{type:'audio',data:ear.wav?b64wav(x):tob64(flac(x)),mime_type:ear.wav?'audio/wav':'audio/flac'}],generation_config:{transcription_config:{language_codes:['he-IL'],...(voc.length&&{custom_vocabulary:voc})}}});size=body.length;
+      const r=await fetch(API+'interactions',{method:'POST',signal:c.signal,headers:{'x-goog-api-key':ls.get('key'),'content-type':'application/json'},body}),j=await r.json().catch(()=>({}));
+      if(r.ok){const s=(j.steps||j.outputs||[]).flatMap(s=>s.content||[s]).map(c=>c.text||'').join(' ').trim()||j.output_text||'';logit('models/gemini-transcribe-1:',t0,size,'ok');ear.bad=s?0:ear.bad+1;if(ear.bad>3)ear.off=true;return s.slice(0,12000)}
+      logit('models/gemini-transcribe-1:',t0,size,r.status+' '+String(j.error?.message||'').slice(0,70));
+      if(r.status===400&&!ear.wav){ear.wav=true;continue}
+      if(r.status<500&&r.status!==429)ear.off=true;else ear.at=Date.now()+(r.status===429?6e4:3e4)}
+    catch(e){logit('models/gemini-transcribe-1:',t0,size,'no answer');if(++ear.bad>2)ear.at=Date.now()+3e5,ear.bad=0}finally{clearTimeout(tm)}
+    return''}return''}
+const ask=async(r,p,raw)=>{const heard=live?'':await listen(p);if(!live){r.ears??=[0,0];r.ears[heard?0:1]++}const text={text:prompt(r.sp,p.length/SR,heard)},wav=()=>[{inlineData:{mimeType:'audio/wav',data:b64wav(up(p))}},text];if(!raw||p.length<=130*SR){if(r.done?.length||r.segs?.length||live||fine)return gen(wav(),SCH);
     // very first text: when the main model is slow, ask the quickest one too and take whichever answers first
-    return new Promise((ok,no)=>{let open=1,fail;const bad=x=>{fail??=x;if(!--open){clearTimeout(tm);no(fail)}},won=j=>{clearTimeout(tm);ok(j)},tm=setTimeout(()=>{open++;const m=model||auto;if(m){const e=Error('השירות של Google עמוס כרגע. מה שתומלל נשמר. נסו שוב בעוד כמה דקות.');e.busy=true;hot[m]=Date.now()+12e4;hot[m+'!']=e}gen(wav(),SCH,null,true).then(won,bad)},LATE/2);gen(wav(),SCH).then(won,bad)})}return gen([{inlineData:{mimeType:raw.mime,data:tob64(raw.b)}},text],SCH,p.length<=370*SR?wav:null)};
+    return new Promise((ok,no)=>{let open=1,fail;const bad=x=>{fail??=x;if(!--open){clearTimeout(tm);no(fail)}},won=j=>{clearTimeout(tm);ok(j)},tm=setTimeout(()=>{open++;const m=model||auto;if(m){const e=Error('השירות של Google עמוס כרגע. מה שתומלל נשמר. נסו שוב בעוד כמה דקות.');e.busy=true;hot[m]=Date.now()+12e4;hot[m+'!']=e}gen(wav(),SCH,null,true).then(won,bad)},LATE*1.1);gen(wav(),SCH).then(won,bad)})}return gen([{inlineData:{mimeType:raw.mime,data:tob64(raw.b)}},text],SCH,p.length<=370*SR?wav:null)};
 // when an answer comes back cut, the part is sent again as two halves
 async function ask2(r,p,l,raw){try{return[[await ask(r,p,raw),0,p.length/SR]]}catch(x){if(/מפתח/.test(x.message))throw x;if(raw&&(x.status===400||x.status===413)&&l.length<3700)return ask2(r,p,l);if(!(/לא שלמה/.test(x.message)||raw&&(x.status===400||x.status===413))||l.length<600)throw x;note('הקטע ארוך מדי, מחלק אותו לשניים.');let m=l.length>>1;for(let i=m-50;i<m+50;i++)if(l[i]<l[m])m=i;const a=await ask2(r,p.subarray(0,m*FR),l.subarray(0,m)),b=await ask2(r,p.subarray(m*FR),l.subarray(m));return[...a,...b.map(([j,o,n])=>[j,o+m/10,n])]}}
 let slow=false;
@@ -268,7 +281,7 @@ const goOn=async()=>{if(busy||live||mr||blocked||!ls.get('key')||document.hidden
 setInterval(goOn,30000);document.addEventListener('visibilitychange',goOn);
 async function run(r){if(busy||live)return;const ai=!!ls.get('key')&&!blocked,first=!r.lvDone;if(!first&&!ai){openCfg();return}
   busy=r;r.err='';lock();if(ai&&!r.fine){r.auto=r.auto?.d===today()?{d:r.auto.d,n:r.auto.n+1}:{d:today(),n:1};r.auto.at=0;save(r)}const lv=[],pool=new Set;let bad=0;const step=(t,p)=>{r.step=t;r.prog=p;r.t0=Date.now();hint='';work()};
-  try{step('קורא את ההקלטה…',0);let off=0,done=0,ok=0,fatal=null;slow=false;const est=first?await guess(r.blob).catch(()=>0):r.dur;if(!r.done.length&&!r.fine){r.draft=[];r.ch=est>2400?LONG:CH;r.pz=est>2400?LONG*2:600;r.head=true;r.exact=true;r.big=est>7200;r.trim=est>1200&&!ls.get('notrim');r.keep=null;if(r.trim){r.keep={};r.goal=est>7200?720:r.ch;r.segs=[];r.gaps=[]}}else r.ch||=300;
+  try{step('קורא את ההקלטה…',0);let off=0,done=0,ok=0,fatal=null;slow=false;const est=first?await guess(r.blob).catch(()=>0):r.dur;if(!r.done.length&&!r.fine){r.draft=[];r.ears=[0,0];r.ch=est>2400?LONG:CH;r.pz=est>2400?LONG*2:600;r.head=true;r.exact=true;r.big=est>7200;r.trim=est>1200&&!ls.get('notrim');r.keep=null;if(r.trim){r.keep={};r.goal=est>7200?720:r.ch;r.segs=[];r.gaps=[]}}else r.ch||=300;
     const tell=()=>{const T=Math.max(r.dur,est);if(pool.size)step(`${r.fine?'משפר את הדיוק בדגם טוב יותר':pool.size>1?`מתמלל ${pool.size} קטעים במקביל`:'מתמלל'}. מוכנות ${fmt(ok)} מתוך ${fmt(T)}. אפשר כבר להאזין ולקרוא.`,Math.min(1,ok/(T||1)))};
     // only the parts with speech, joined with a short silence; every line gets its real time back
     let pk=[],pn=0,from=0;const flush=async to=>{const S=pk,cover=(to-from)/10;pk=[];pn=0;from=to;if(!S.length){ok+=cover;return}const k='p'+S[0].o;if(r.done.includes(k)){ok+=cover;return}
@@ -355,7 +368,7 @@ function anal(r){const S=real(r),L={ev:evs(r)},bad=S.filter(g=>sev(r,g)).sort((a
   ${cnt.length?`<h3 style="margin-top:22px">סוגי הסימונים</h3>${cnt.map(([n,c])=>`<div style="margin-top:8px"><div class="row sp"><span>${n}</span><b>${c}</b></div><div class="bar"><i style="width:${c/mx*100}%;background:var(--red)"></i></div></div>`).join('')}`:''}</div></div>`}
 const shown=r=>{const q=$('q').value.trim();return(songs?r.segs:real(r)).filter(g=>(!who||(who==='*'?staff(r,g.sp):g.sp===who))&&(!q||(g.text+' '+g.orig).includes(q)))};
 function trans(r){const s=[...new Set(real(r).map(g=>g.sp))],ns=r.segs.length-real(r).length;if(who!=='*'&&!s.includes(who))who='';$('chips').innerHTML=s.length?['','*',...s].map(k=>`<button data-who="${esc(k)}" aria-pressed="${k===who}">${k==='*'?'רק הצוות':k?esc(nm(r,k)):'כולם'}</button>`).join('')+(ns?`<button data-song aria-pressed="${songs}">שירה ומוזיקה (${ns})</button>`:''):'';$('copy').disabled=$('dl').disabled=$('pdf2').disabled=!s.length;lastOn=-1;
-  $('all').textContent=r.demo||!s.length?'':r.full?`כל ההקלטה תומללה, עד ${fmt(r.dur)}.`+(cutLen(r)>60?` לפני התמלול הוסרו ${fmt(cutLen(r))} שבהם לא זוהה דיבור.`:'')+(r.draft?.length?` ${r.draft.length===1?'קטע אחד תומלל':r.draft.length+' קטעים תומללו'} בדגם מהיר ופחות מדויק. האתר ישפר אותם לבד כשדגם טוב יותר יתפנה.`:'')+(r.gaps?.length?' בקטעים האלה לא זוהו מילים, כדאי להאזין:':''):live===r?'':'התמלול עוד לא הושלם.';$('gaps').innerHTML=(r.gaps||[]).map(([a,b])=>tb(a)+`<span class="mut">עד ${fmt(b)}</span>`).join('');
+  $('all').textContent=r.demo||!s.length?'':r.full?`כל ההקלטה תומללה, עד ${fmt(r.dur)}.`+(cutLen(r)>60?` לפני התמלול הוסרו ${fmt(cutLen(r))} שבהם לא זוהה דיבור.`:'')+(r.ears?.[0]?' המילים נבדקו בשני דגמים'+(r.ears[1]?' בחלק מהקטעים.':'.'):r.ears?.[1]?' המילים נבדקו בדגם אחד בלבד.':'')+(r.draft?.length?` ${r.draft.length===1?'קטע אחד תומלל':r.draft.length+' קטעים תומללו'} בדגם מהיר ופחות מדויק. האתר ישפר אותם לבד כשדגם טוב יותר יתפנה.`:'')+(r.gaps?.length?' בקטעים האלה לא זוהו מילים, כדאי להאזין:':''):live===r?'':'התמלול עוד לא הושלם.';$('gaps').innerHTML=(r.gaps||[]).map(([a,b])=>tb(a)+`<span class="mut">עד ${fmt(b)}</span>`).join('');
   {const c=r.demo||cutLen(r)<=60?[]:cuts(r);$('cutd').hidden=!c.length;$('cuts').innerHTML=c.map(([a,b,,k])=>`<button class="t" data-at="${Math.max(a,k-3)}" aria-label="האזנה לקטע שהוסר, ${fmt(a)} עד ${fmt(b)}">${fmt(a)} עד ${fmt(b)}</button>`).join('')}
   $('list').innerHTML=shown(r).map(g=>item(r,g)).join('')||`<li class="li mut">${s.length?'לא נמצאו משפטים מתאימים.':live===r?'מחכה לדיבור…':'עדיין אין תמלול להקלטה הזו.'}</li>`}
 function draw(){{const r=cur,M=r&&r.dur?real(r).filter(g=>sev(r,g)).sort((a,b)=>sev(r,b)-sev(r,a)).slice(0,60):[];$('marks').innerHTML=M.map(g=>{const f=g.s/r.dur;return`<i class="s${sev(r,g)}" style="left:calc(10px + (100% - 20px)*${f.toFixed(4)})"></i>`}).join('');$('skipq').hidden=cutLen(r)<=60}
